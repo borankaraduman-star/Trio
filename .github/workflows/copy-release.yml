@@ -1,0 +1,39 @@
+# One-off: bring a release (its files and its notes) from the repository that
+# used to hold them. Does nothing when this repository already has the tag.
+name: copy release
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/copy-release.yml]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to copy
+        default: v0.13.0
+      from:
+        description: Repository to copy from (owner/name)
+        default: borankaraduman-star/Trio
+permissions:
+  contents: write
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag || 'v0.13.0' }}
+      FROM: ${{ inputs.from || 'borankaraduman-star/Trio' }}
+    steps:
+      - name: Copy
+        run: |
+          set -euo pipefail
+          if [ "$FROM" = "$GITHUB_REPOSITORY" ]; then echo "source is this repository"; exit 0; fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "$TAG is already here"; exit 0; fi
+          mkdir files
+          gh release download "$TAG" --repo "$FROM" --dir files
+          ls -la files
+          gh release view "$TAG" --repo "$FROM" --json body --jq .body > body.md
+          # The generated part lists the source repository's commits: leave it out.
+          awk '/^## What.s Changed/ || /^\*\*Full Changelog\*\*/ {exit} {print}' body.md > notes.md
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Trio $TAG" --notes-file notes.md --latest files/*
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length'
